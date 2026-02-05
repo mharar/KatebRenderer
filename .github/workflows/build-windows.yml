@@ -13,19 +13,39 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install dependencies
-        run: npm install
+      - name: Download Windows FFmpeg
+        shell: pwsh
+        run: |
+          # Download FFmpeg for Windows
+          $ffmpegUrl = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          $ffmpegZip = "ffmpeg.zip"
+          Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegZip
+          Expand-Archive -Path $ffmpegZip -DestinationPath ffmpeg-temp
+          # Find and copy ffmpeg.exe to resources
+          $ffmpegExe = Get-ChildItem -Path ffmpeg-temp -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          Copy-Item $ffmpegExe.FullName -Destination "src-tauri/resources/ffmpeg.exe"
+          # Remove the macOS ffmpeg binary
+          Remove-Item "src-tauri/resources/ffmpeg" -ErrorAction SilentlyContinue
+          Write-Host "FFmpeg downloaded and placed in resources"
+
+      - name: Update tauri.conf.json for Windows
+        shell: pwsh
+        run: |
+          $configPath = "src-tauri/tauri.conf.json"
+          $config = Get-Content $configPath -Raw | ConvertFrom-Json
+          # Update resources to use ffmpeg.exe for Windows
+          $config.bundle.resources = @("resources/ffmpeg.exe")
+          $config | ConvertTo-Json -Depth 10 | Set-Content $configPath
+          Write-Host "Updated tauri.conf.json for Windows"
 
       - name: Build Tauri app
-        run: npm run tauri build
+        shell: pwsh
+        run: |
+          cd src-tauri
+          cargo tauri build
 
       - name: Upload Windows installer (MSI)
         uses: actions/upload-artifact@v4
