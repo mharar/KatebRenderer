@@ -73,11 +73,22 @@ async fn render_video(
         .unwrap_or(1) as usize;
 
     // Get FFmpeg path (bundled with app)
+    let ffmpeg_name = if cfg!(target_os = "windows") { "ffmpeg.exe" } else { "ffmpeg" };
     let ffmpeg_path = app.path()
         .resource_dir()
         .map_err(|e| format!("Failed to get resource dir: {}", e))?
         .join("resources")
-        .join("ffmpeg");
+        .join(ffmpeg_name);
+
+    // Log the FFmpeg path being used for debugging
+    let _ = app.emit("ffmpeg-log", format!("Using FFmpeg at: {}", ffmpeg_path.display()));
+
+    // Verify FFmpeg exists
+    if !ffmpeg_path.exists() {
+        let _ = app.emit("ffmpeg-log", format!("ERROR: FFmpeg not found at: {}", ffmpeg_path.display()));
+        return Err(format!("FFmpeg not found at: {}. Please ensure the application was installed correctly.", ffmpeg_path.display()));
+    }
+    let _ = app.emit("ffmpeg-log", "FFmpeg binary found ✓".to_string());
 
     // Get audio duration using ffprobe (estimate total duration)
     let duration_secs = get_audio_duration(&ffmpeg_path, &audio_path).unwrap_or(60.0);
