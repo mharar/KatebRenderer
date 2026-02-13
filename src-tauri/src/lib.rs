@@ -3,6 +3,17 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use tauri::{Manager, Emitter};
 
+/// Escape a path for use in FFmpeg filter expressions.
+/// On Windows, backslashes and colons need special escaping.
+fn escape_path_for_ffmpeg_filter(path: &str) -> String {
+    // FFmpeg filter syntax requires:
+    // 1. Backslashes to be escaped as \\\\ (four backslashes for one)
+    // 2. Colons to be escaped as \\:
+    // 3. Single quotes and other special chars may need escaping too
+    path.replace("\\", "/")  // Convert to forward slashes (works on Windows FFmpeg)
+        .replace(":", "\\:")  // Escape colons (e.g., C: becomes C\:)
+}
+
 #[tauri::command]
 async fn render_video(
     app: tauri::AppHandle,
@@ -200,6 +211,10 @@ async fn render_video(
             None
         };
 
+        // Escape paths for FFmpeg filter syntax (Windows paths need special handling)
+        let escaped_subtitle = escape_path_for_ffmpeg_filter(subtitle_path.to_str().unwrap());
+        let escaped_fontsdir = escape_path_for_ffmpeg_filter(&project_folder);
+
         // Build filter chain: overlay -> subtitles -> watermark
         if uses_filter_complex {
             let mut filter_parts = Vec::new();
@@ -212,7 +227,7 @@ async fn render_video(
             }
 
             // 2. Apply subtitles
-            filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, subtitle_path.to_str().unwrap(), project_folder));
+            filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, escaped_subtitle, escaped_fontsdir));
             current_label = "with_subs".to_string();
 
             // 3. Apply watermark if present
@@ -236,8 +251,8 @@ async fn render_video(
             // Just ASS filter
             let ass_filter = format!(
                 "ass={}:fontsdir={}",
-                subtitle_path.to_str().unwrap(),
-                project_folder
+                escaped_subtitle,
+                escaped_fontsdir
             );
             burn_args.push("-vf".to_string());
             burn_args.push(ass_filter);
@@ -433,6 +448,10 @@ async fn render_video(
             None
         };
 
+        // Escape paths for FFmpeg filter syntax (Windows paths need special handling)
+        let escaped_subtitle = escape_path_for_ffmpeg_filter(subtitle_path.to_str().unwrap());
+        let escaped_fontsdir = escape_path_for_ffmpeg_filter(&project_folder);
+
         // Build filter chain: overlay -> subtitles -> watermark
         if uses_filter_complex {
             let mut filter_parts = Vec::new();
@@ -445,7 +464,7 @@ async fn render_video(
             }
 
             // 2. Apply subtitles
-            filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, subtitle_path.to_str().unwrap(), project_folder));
+            filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, escaped_subtitle, escaped_fontsdir));
             current_label = "with_subs".to_string();
 
             // 3. Apply watermark if present
@@ -469,8 +488,8 @@ async fn render_video(
             // Just ASS filter
             let ass_filter = format!(
                 "ass={}:fontsdir={}",
-                subtitle_path.to_str().unwrap(),
-                project_folder
+                escaped_subtitle,
+                escaped_fontsdir
             );
             ffmpeg_args.push("-vf".to_string());
             ffmpeg_args.push(ass_filter);
