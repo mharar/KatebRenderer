@@ -6,12 +6,11 @@ use tauri::{Manager, Emitter};
 /// Escape a path for use in FFmpeg filter expressions.
 /// On Windows, backslashes and colons need special escaping.
 fn escape_path_for_ffmpeg_filter(path: &str) -> String {
-    // FFmpeg filter syntax requires:
-    // 1. Backslashes to be escaped as \\\\ (four backslashes for one)
-    // 2. Colons to be escaped as \\:
-    // 3. Single quotes and other special chars may need escaping too
+    // FFmpeg filter syntax uses : as option separator, so colons in paths must be escaped.
+    // The escaping requires \\: (backslash-backslash-colon) to produce a literal colon.
+    // We also convert backslashes to forward slashes (FFmpeg accepts this on Windows).
     path.replace("\\", "/")  // Convert to forward slashes (works on Windows FFmpeg)
-        .replace(":", "\\:")  // Escape colons (e.g., C: becomes C\:)
+        .replace(":", "\\\\:")  // Escape colons with double backslash (C: becomes C\\:)
 }
 
 #[tauri::command]
