@@ -160,89 +160,6 @@
       margin-bottom: 10px;
     }
 
-    /* FFmpeg Log Styles */
-    .log-container {
-      margin-top: 20px;
-      text-align: left;
-      display: none;
-    }
-
-    .log-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 15px;
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: 8px 8px 0 0;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .log-header:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-
-    .log-header span {
-      font-size: 14px;
-      color: #94a3b8;
-    }
-
-    .log-toggle {
-      color: #4ade80;
-      font-size: 12px;
-    }
-
-    .log-content {
-      background: rgba(0, 0, 0, 0.3);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-top: none;
-      border-radius: 0 0 8px 8px;
-      max-height: 200px;
-      overflow-y: auto;
-      display: none;
-    }
-
-    .log-content.expanded {
-      display: block;
-    }
-
-    .ffmpeg-command {
-      padding: 10px;
-      background: rgba(74, 222, 128, 0.1);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-      font-family: monospace;
-      font-size: 11px;
-      color: #4ade80;
-      word-break: break-all;
-    }
-
-    .ffmpeg-log {
-      padding: 10px;
-      font-family: monospace;
-      font-size: 11px;
-      color: #94a3b8;
-      white-space: pre-wrap;
-      word-break: break-all;
-    }
-
-    .ffmpeg-log .error-line {
-      color: #ef4444;
-    }
-
-    .clear-log-btn {
-      padding: 5px 10px;
-      background: rgba(239, 68, 68, 0.2);
-      border: 1px solid rgba(239, 68, 68, 0.3);
-      border-radius: 4px;
-      color: #ef4444;
-      font-size: 11px;
-      cursor: pointer;
-      margin-left: 10px;
-    }
-
-    .clear-log-btn:hover {
-      background: rgba(239, 68, 68, 0.3);
-    }
   </style>
 </head>
 <body>
@@ -281,26 +198,11 @@
       Start Rendering
     </button>
 
-    <!-- FFmpeg Log Section -->
-    <div class="log-container" id="logContainer">
-      <div class="log-header" onclick="toggleLog()">
-        <span>FFmpeg Output</span>
-        <div>
-          <span class="log-toggle" id="logToggle">▼ Show</span>
-          <button class="clear-log-btn" onclick="event.stopPropagation(); clearLog();">Clear</button>
-        </div>
-      </div>
-      <div class="log-content" id="logContent">
-        <div class="ffmpeg-command" id="ffmpegCommand">Command will appear here...</div>
-        <div class="ffmpeg-log" id="ffmpegLog"></div>
-      </div>
-    </div>
   </div>
 
   <script>
     let projectFolderPath = '';
     let outputDirPath = '';
-    let logExpanded = false;
 
     async function selectProjectFolder() {
       try {
@@ -346,41 +248,6 @@
       }
     }
 
-    function toggleLog() {
-      logExpanded = !logExpanded;
-      const logContent = document.getElementById('logContent');
-      const logToggle = document.getElementById('logToggle');
-
-      if (logExpanded) {
-        logContent.classList.add('expanded');
-        logToggle.textContent = '▲ Hide';
-      } else {
-        logContent.classList.remove('expanded');
-        logToggle.textContent = '▼ Show';
-      }
-    }
-
-    function clearLog() {
-      document.getElementById('ffmpegCommand').textContent = 'Command will appear here...';
-      document.getElementById('ffmpegLog').innerHTML = '';
-    }
-
-    function appendLog(message) {
-      const logDiv = document.getElementById('ffmpegLog');
-      const line = document.createElement('div');
-
-      // Highlight error lines
-      if (message.toLowerCase().includes('error') || message.toLowerCase().includes('failed')) {
-        line.className = 'error-line';
-      }
-
-      line.textContent = message;
-      logDiv.appendChild(line);
-
-      // Auto-scroll to bottom
-      logDiv.scrollTop = logDiv.scrollHeight;
-    }
-
     async function startRendering() {
       const filename = document.getElementById('outputFilename').value || 'output.mp4';
 
@@ -394,18 +261,11 @@
         return;
       }
 
-      // Show progress and log container
+      // Show progress
       document.getElementById('progressContainer').style.display = 'block';
-      document.getElementById('logContainer').style.display = 'block';
       document.getElementById('renderBtn').disabled = true;
       document.getElementById('progressFill').style.width = '0%';
       hideStatus();
-      clearLog();
-
-      // Auto-expand log on start
-      if (!logExpanded) {
-        toggleLog();
-      }
 
       try {
         const { invoke } = window.__TAURI__.core;
@@ -416,10 +276,8 @@
         });
 
         showStatus('Video rendered successfully!', 'success');
-        appendLog('✅ ' + result);
       } catch (error) {
         showStatus('Error: ' + error, 'error');
-        appendLog('❌ ERROR: ' + error);
       } finally {
         document.getElementById('renderBtn').disabled = false;
       }
@@ -457,18 +315,6 @@
           const progress = event.payload;
           document.getElementById('progressFill').style.width = progress + '%';
           document.getElementById('progressText').textContent = `Processing... ${Math.round(progress)}%`;
-        });
-
-        // Listen for FFmpeg command
-        await listen('ffmpeg-command', (event) => {
-          console.log('FFmpeg command:', event.payload);
-          document.getElementById('ffmpegCommand').textContent = event.payload;
-        });
-
-        // Listen for FFmpeg log messages
-        await listen('ffmpeg-log', (event) => {
-          console.log('FFmpeg log:', event.payload);
-          appendLog(event.payload);
         });
 
         console.log('Tauri listeners initialized');
