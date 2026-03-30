@@ -62,6 +62,12 @@ async fn render_video(
     } else {
         None
     };
+    // Get watermark dimensions and scale
+    let watermark_width = config["watermarkWidth"].as_u64().unwrap_or(225) as u32;
+    let watermark_height = config["watermarkHeight"].as_u64().unwrap_or(225) as u32;
+    let watermark_scale = config["watermarkScale"].as_u64().unwrap_or(1) as u32;
+    let scaled_wm_width = watermark_width * watermark_scale;
+    let scaled_wm_height = watermark_height * watermark_scale;
 
     // Build full paths
     let video_path = Path::new(&project_folder).join(video_file);
@@ -229,10 +235,10 @@ async fn render_video(
             filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, escaped_subtitle, escaped_fontsdir));
             current_label = "with_subs".to_string();
 
-            // 3. Apply watermark if present
+            // 3. Apply watermark if present (use actual dimensions with scale factor)
             if let Some(idx) = watermark_index {
-                filter_parts.push(format!("[{}:v]scale=225:225[wm]", idx));
-                filter_parts.push(format!("[{}][wm]overlay=x=(W-225)/2:y=30[final]", current_label));
+                filter_parts.push(format!("[{}:v]scale={}:{}[wm]", idx, scaled_wm_width, scaled_wm_height));
+                filter_parts.push(format!("[{}][wm]overlay=x=(W-{})/2:y=30[final]", current_label, scaled_wm_width));
                 current_label = "final".to_string();
             } else {
                 // Rename to final
@@ -466,10 +472,10 @@ async fn render_video(
             filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, escaped_subtitle, escaped_fontsdir));
             current_label = "with_subs".to_string();
 
-            // 3. Apply watermark if present
+            // 3. Apply watermark if present (use actual dimensions with scale factor)
             if let Some(idx) = watermark_index {
-                filter_parts.push(format!("[{}:v]scale=225:225[wm]", idx));
-                filter_parts.push(format!("[{}][wm]overlay=x=(W-225)/2:y=30[final]", current_label));
+                filter_parts.push(format!("[{}:v]scale={}:{}[wm]", idx, scaled_wm_width, scaled_wm_height));
+                filter_parts.push(format!("[{}][wm]overlay=x=(W-{})/2:y=30[final]", current_label, scaled_wm_width));
                 current_label = "final".to_string();
             } else {
                 // Rename to final
