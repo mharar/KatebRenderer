@@ -55,19 +55,38 @@ async fn render_video(
         None
     };
 
-    // Check if watermark image exists
+    // Watermarks: new array format (up to two, freely positioned, with
+    // precomputed pixel placement from Kateb); falls back to the legacy
+    // single-watermark fields for old project exports
     let has_watermark = config["hasWatermark"].as_bool().unwrap_or(false);
-    let watermark_file = if has_watermark {
-        config["watermarkFile"].as_str().map(|s| s.to_string())
-    } else {
-        None
-    };
-    // Get watermark dimensions and scale
-    let watermark_width = config["watermarkWidth"].as_u64().unwrap_or(225) as u32;
-    let watermark_height = config["watermarkHeight"].as_u64().unwrap_or(225) as u32;
-    let watermark_scale = config["watermarkScale"].as_u64().unwrap_or(1) as u32;
-    let scaled_wm_width = watermark_width * watermark_scale;
-    let scaled_wm_height = watermark_height * watermark_scale;
+    // (file, scaled_width, scaled_height, x, y, opacity)
+    let mut watermark_specs: Vec<(String, u64, u64, i64, i64, f64)> = Vec::new();
+    if has_watermark {
+        if let Some(arr) = config["watermarks"].as_array() {
+            for wm in arr {
+                if let Some(f) = wm["file"].as_str() {
+                    watermark_specs.push((
+                        f.to_string(),
+                        wm["scaledWidth"].as_u64().unwrap_or(450),
+                        wm["scaledHeight"].as_u64().unwrap_or(450),
+                        wm["x"].as_i64().unwrap_or(735),
+                        wm["y"].as_i64().unwrap_or(30),
+                        wm["opacity"].as_f64().unwrap_or(1.0),
+                    ));
+                }
+            }
+        }
+        if watermark_specs.is_empty() {
+            if let Some(f) = config["watermarkFile"].as_str() {
+                let w = config["watermarkWidth"].as_u64().unwrap_or(225);
+                let h = config["watermarkHeight"].as_u64().unwrap_or(225);
+                let s = config["watermarkScale"].as_u64().unwrap_or(1);
+                let sw = w * s;
+                let sh = h * s;
+                watermark_specs.push((f.to_string(), sw, sh, (1920 - sw as i64) / 2, 30, 1.0));
+            }
+        }
+    }
 
     // Build full paths
     let video_path = Path::new(&project_folder).join(video_file);
@@ -75,7 +94,10 @@ async fn render_video(
     let subtitle_path = Path::new(&project_folder).join(subtitle_file);
     let intro_path = intro_file.as_ref().map(|f| Path::new(&project_folder).join(f));
     let overlay_path = overlay_file.as_ref().map(|f| Path::new(&project_folder).join(f));
-    let watermark_path = watermark_file.as_ref().map(|f| Path::new(&project_folder).join(f));
+    let watermark_paths: Vec<std::path::PathBuf> = watermark_specs
+        .iter()
+        .map(|(f, _, _, _, _, _)| Path::new(&project_folder).join(f))
+        .collect();
 
     // Check if video needs looping
     let video_looping = config.get("videoLooping");
@@ -179,7 +201,7 @@ async fn render_video(
     // Build the video filter with fonts directory
     // If overlay or watermark exists, use filter_complex: overlay -> subtitles -> watermark
     // Otherwise, just use ASS filter
-    let uses_filter_complex = (has_overlay && overlay_path.is_some()) || (has_watermark && watermark_path.is_some());
+    let uses_filter_complex = (has_overlay && overlay_path.is_some()) || !watermark_paths.is_empty();
 
     // If intro exists, we need to: 1) burn subtitles on main video, 2) concat intro + main
     if has_intro && intro_path.is_some() {
@@ -206,15 +228,13 @@ async fn render_video(
             None
         };
 
-        let watermark_index = if has_watermark && watermark_path.is_some() {
+        let mut watermark_indices: Vec<usize> = Vec::new();
+        for wm_path in &watermark_paths {
             burn_args.push("-i".to_string());
-            burn_args.push(watermark_path.as_ref().unwrap().to_str().unwrap().to_string());
-            let idx = current_index;
+            burn_args.push(wm_path.to_str().unwrap().to_string());
+            watermark_indices.push(current_index);
             current_index += 1;
-            Some(idx)
-        } else {
-            None
-        };
+        }
 
         // Escape paths for FFmpeg filter syntax (Windows paths need special handling)
         let escaped_subtitle = escape_path_for_ffmpeg_filter(subtitle_path.to_str().unwrap());
@@ -235,11 +255,26 @@ async fn render_video(
             filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, escaped_subtitle, escaped_fontsdir));
             current_label = "with_subs".to_string();
 
-            // 3. Apply watermark if present (use actual dimensions with scale factor)
-            if let Some(idx) = watermark_index {
-                filter_parts.push(format!("[{}:v]scale={}:{}[wm]", idx, scaled_wm_width, scaled_wm_height));
-                filter_parts.push(format!("[{}][wm]overlay=x=(W-{})/2:y=30[final]", current_label, scaled_wm_width));
-                current_label = "final".to_string();
+            // 3. Apply watermarks if present - position/scale/opacity precomputed
+            // by Kateb's canvas positioning UI (same math as the in-browser burn)
+            if !watermark_indices.is_empty() {
+                for (k, idx) in watermark_indices.iter().enumerate() {
+                    let (_, sw, sh, x, y, op) = &watermark_specs[k];
+                    let op_filter = if *op < 1.0 {
+                        format!(",format=rgba,colorchannelmixer=aa={:.3}", op)
+                    } else {
+                        String::new()
+                    };
+                    let lbl = format!("wm{}", k);
+                    let out_lbl = if k == watermark_indices.len() - 1 {
+                        "final".to_string()
+                    } else {
+                        format!("wmo{}", k)
+                    };
+                    filter_parts.push(format!("[{}:v]scale={}:{}{}[{}]", idx, sw, sh, op_filter, lbl));
+                    filter_parts.push(format!("[{}][{}]overlay=x={}:y={}[{}]", current_label, lbl, x, y, out_lbl));
+                    current_label = out_lbl;
+                }
             } else {
                 // Rename to final
                 filter_parts.push(format!("[{}]copy[final]", current_label));
@@ -443,15 +478,13 @@ async fn render_video(
             None
         };
 
-        let watermark_index = if has_watermark && watermark_path.is_some() {
+        let mut watermark_indices: Vec<usize> = Vec::new();
+        for wm_path in &watermark_paths {
             ffmpeg_args.push("-i".to_string());
-            ffmpeg_args.push(watermark_path.as_ref().unwrap().to_str().unwrap().to_string());
-            let idx = current_index;
+            ffmpeg_args.push(wm_path.to_str().unwrap().to_string());
+            watermark_indices.push(current_index);
             current_index += 1;
-            Some(idx)
-        } else {
-            None
-        };
+        }
 
         // Escape paths for FFmpeg filter syntax (Windows paths need special handling)
         let escaped_subtitle = escape_path_for_ffmpeg_filter(subtitle_path.to_str().unwrap());
@@ -472,11 +505,26 @@ async fn render_video(
             filter_parts.push(format!("[{}]ass={}:fontsdir={}[with_subs]", current_label, escaped_subtitle, escaped_fontsdir));
             current_label = "with_subs".to_string();
 
-            // 3. Apply watermark if present (use actual dimensions with scale factor)
-            if let Some(idx) = watermark_index {
-                filter_parts.push(format!("[{}:v]scale={}:{}[wm]", idx, scaled_wm_width, scaled_wm_height));
-                filter_parts.push(format!("[{}][wm]overlay=x=(W-{})/2:y=30[final]", current_label, scaled_wm_width));
-                current_label = "final".to_string();
+            // 3. Apply watermarks if present - position/scale/opacity precomputed
+            // by Kateb's canvas positioning UI (same math as the in-browser burn)
+            if !watermark_indices.is_empty() {
+                for (k, idx) in watermark_indices.iter().enumerate() {
+                    let (_, sw, sh, x, y, op) = &watermark_specs[k];
+                    let op_filter = if *op < 1.0 {
+                        format!(",format=rgba,colorchannelmixer=aa={:.3}", op)
+                    } else {
+                        String::new()
+                    };
+                    let lbl = format!("wm{}", k);
+                    let out_lbl = if k == watermark_indices.len() - 1 {
+                        "final".to_string()
+                    } else {
+                        format!("wmo{}", k)
+                    };
+                    filter_parts.push(format!("[{}:v]scale={}:{}{}[{}]", idx, sw, sh, op_filter, lbl));
+                    filter_parts.push(format!("[{}][{}]overlay=x={}:y={}[{}]", current_label, lbl, x, y, out_lbl));
+                    current_label = out_lbl;
+                }
             } else {
                 // Rename to final
                 filter_parts.push(format!("[{}]copy[final]", current_label));
