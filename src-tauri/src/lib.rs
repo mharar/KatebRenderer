@@ -201,7 +201,15 @@ async fn render_video(
     // Build the video filter with fonts directory
     // If overlay or watermark exists, use filter_complex: overlay -> subtitles -> watermark
     // Otherwise, just use ASS filter
-    let uses_filter_complex = (has_overlay && overlay_path.is_some()) || !watermark_paths.is_empty();
+    // Old Madina Mushaf styles (Kateb, 2026-12-31): project.json "mushafVideoHalf" = "left" | "right" puts the
+    // video's centre half on that side of the frame, the other half a plain colour (the page is drawn there by
+    // the ASS) - the same filter as the cloud burners, after the overlay
+    let mushaf_half_filter: Option<String> = match config["mushafVideoHalf"].as_str() {
+        Some("left") => Some("crop=2*trunc(iw/4):ih:2*trunc(iw/8):0,pad=iw*2:ih:0:0:color=0x102521".to_string()),
+        Some("right") => Some("crop=2*trunc(iw/4):ih:2*trunc(iw/8):0,pad=iw*2:ih:iw:0:color=0x102521".to_string()),
+        _ => None,
+    };
+    let uses_filter_complex = (has_overlay && overlay_path.is_some()) || !watermark_paths.is_empty() || mushaf_half_filter.is_some();
 
     // If intro exists, we need to: 1) burn subtitles on main video, 2) concat intro + main
     if has_intro && intro_path.is_some() {
@@ -249,6 +257,12 @@ async fn render_video(
             if let Some(idx) = overlay_index {
                 filter_parts.push(format!("[{}][{}:v]overlay=0:0[with_overlay]", current_label, idx));
                 current_label = "with_overlay".to_string();
+            }
+
+            // 1b. Old Madina Mushaf styles: the video on its half
+            if let Some(f) = &mushaf_half_filter {
+                filter_parts.push(format!("[{}]{}[mushaf_half]", current_label, f));
+                current_label = "mushaf_half".to_string();
             }
 
             // 2. Apply subtitles
@@ -499,6 +513,12 @@ async fn render_video(
             if let Some(idx) = overlay_index {
                 filter_parts.push(format!("[{}][{}:v]overlay=0:0[with_overlay]", current_label, idx));
                 current_label = "with_overlay".to_string();
+            }
+
+            // 1b. Old Madina Mushaf styles: the video on its half
+            if let Some(f) = &mushaf_half_filter {
+                filter_parts.push(format!("[{}]{}[mushaf_half]", current_label, f));
+                current_label = "mushaf_half".to_string();
             }
 
             // 2. Apply subtitles
